@@ -17,7 +17,7 @@ We respect the infrastructure of the retailers we support.
 
 ## 4. No Affiliation
 - **Wizards of the Coast:** Merchant Scroll and MTG Wishboard are unofficial Fan Content permitted under the Fan Content Policy. They are not approved or endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. ©Wizards of the Coast LLC.
-- **Retailers:** We are not affiliated with 401 Games, Face to Face Games, Emmett's Toy Stop, or any other retailer supported by the tool. We do not receive commissions or "kickbacks" for any purchases made through the tool.
+- **Retailers:** We are not affiliated with 401 Games, Face to Face Games, House of Cards, or any other retailer supported by the tool. We do not receive commissions or "kickbacks" for any purchases made through the tool.
 
 ## 2. Price Accuracy
 - **Snapshots:** The prices shown are snapshots from the retailers' public Shopify APIs. While we strive for accuracy, prices and stock levels can change at any time.

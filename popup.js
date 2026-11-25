@@ -1,10 +1,92 @@
+function formatFoilCell(foil) {
+  if (!foil) return '';
+  const trimmed = String(foil).trim();
+  let display = '🎇';
+  if (/^foil$/i.test(trimmed)) display = '⭐';
+  else if (/\betched\b/i.test(trimmed)) display = '💫';
+  else if (/\bsurge\b/i.test(trimmed)) display = '🌠';
+  const safeTitle = trimmed.replace(/"/g, '&quot;');
+  return `<span class="foil-badge" title="${safeTitle}">${display}</span>`;
+}
+
 const TABLE_COLUMNS = [
   { header: "Vendor", key: "vendor", render: (item) => `<div class="vendor-cell">${item.vendor}</div>` },
   { header: "Set", key: "setCode", render: (item) => `<div class="set-cell">${item.setCode}</div>` },
+  { header: "Foil", key: "foil", render: (item) => `<div class="foil-cell">${formatFoilCell(item.foil)}</div>` },
+  { header: "Art", key: "art", render: (item) => `<div class="art-cell">${item.art || ''}</div>` },
+  { header: "Condition", key: "condition", render: (item) => `<div class="condition-cell">${item.condition || ''}</div>` },
   { header: "Availability", key: "available", render: (item) => item.available ? '<span class="status-in">In Stock</span>' : '<span class="status-out">Out of Stock</span>' },
   { header: "Price", key: "price", render: (item) => `<span class="price-cell">$${item.price.toFixed(2)}</span>` },
   { header: "", key: "url", render: (item) => `<a href="${item.url}" target="_blank" class="buy-btn">Buy</a>` }
 ];
+
+const CONDITION_RANK = {
+  NM: 0,
+  LP: 1,
+  MP: 2,
+  HP: 3,
+  DMG: 4
+};
+
+function buildVariantUrl(productUrl, variantId) {
+  if (!variantId) return productUrl;
+  const base = productUrl.split('?')[0];
+  return `${base}?variant=${variantId}`;
+}
+
+function resolveResultForCondition(item, minCondition = 'DMG') {
+  if (!item.variants || item.variants.length === 0) {
+    return item;
+  }
+
+  const maxRank = CONDITION_RANK[minCondition] ?? 4;
+  const hasKnownConditions = item.variants.some(v => v.condition && CONDITION_RANK[v.condition] !== undefined);
+  const qualifying = hasKnownConditions
+    ? item.variants.filter(v => v.condition && CONDITION_RANK[v.condition] <= maxRank)
+    : item.variants;
+
+  const inStockQualifying = qualifying
+    .filter(v => v.available)
+    .sort((a, b) => {
+      if (a.price !== b.price) return a.price - b.price;
+      return (CONDITION_RANK[a.condition] ?? 99) - (CONDITION_RANK[b.condition] ?? 99);
+    });
+
+  if (inStockQualifying.length > 0) {
+    const best = inStockQualifying[0];
+    return {
+      ...item,
+      price: best.price,
+      available: true,
+      condition: best.condition || "",
+      variantId: best.id,
+      url: buildVariantUrl(item.baseUrl || item.url, best.id)
+    };
+  }
+
+  const sortedQualifying = [...qualifying].sort((a, b) => {
+    if (a.price !== b.price) return a.price - b.price;
+    return (CONDITION_RANK[a.condition] ?? 99) - (CONDITION_RANK[b.condition] ?? 99);
+  });
+
+  if (sortedQualifying.length > 0) {
+    const fallback = sortedQualifying[0];
+    return {
+      ...item,
+      price: fallback.price,
+      available: false,
+      condition: fallback.condition || "",
+      variantId: fallback.id,
+      url: buildVariantUrl(item.baseUrl || item.url, fallback.id)
+    };
+  }
+
+  return {
+    ...item,
+    available: false,
+    condition: ""
+  };
+}
 
 const DEFAULT_VENDORS = [
   { id: "store_401", name: "401 Games", url: "https://store.401games.ca" },
@@ -40,6 +122,8 @@ async function performSearch(queryInput, forceRefresh = false) {
   const showCheapestVendor = document.getElementById('toggleCheapestVendor').checked;
   const showCheapestVersion = document.getElementById('toggleCheapestVersion').checked;
   const showInStockOnly = document.getElementById('toggleInStock').checked;
+  const nonFoilOnly = document.getElementById('toggleNonFoil').checked;
+  const minCondition = document.getElementById('minConditionSelect').value || 'DMG';
 
   // Build enabledStores map dynamically
   const enabledStores = {};
@@ -50,7 +134,7 @@ async function performSearch(queryInput, forceRefresh = false) {
 
   // Use cache if query is the same and we aren't forcing a refresh
   if (!forceRefresh && rawQuery.toLowerCase() === lastQuery.toLowerCase() && lastResults.length > 0) {
-    displayResults(lastResults, showCheapestVendor, showCheapestVersion, showInStockOnly, enabledStores, requestId);
+    displayResults(lastResults, showCheapestVendor, showCheapestVersion, showInStockOnly, nonFoilOnly, minCondition, enabledStores, requestId);
     return;
   }
 
@@ -62,14 +146,14 @@ async function performSearch(queryInput, forceRefresh = false) {
     chrome.runtime.sendMessage({ 
       action: "performSearch", 
       query: rawQuery, 
-      options: { onlyStores: stores } 
+      options: { onlyStores: stores, fetchVariants: true, minCondition } 
     }, (response) => {
       if (requestId !== currentRequestId) return;
 
       if (response && response.success) {
         lastResults = response.results;
         lastQuery = rawQuery;
-        displayResults(lastResults, showCheapestVendor, showCheapestVersion, showInStockOnly, enabledStores, requestId);
+        displayResults(lastResults, showCheapestVendor, showCheapestVersion, showInStockOnly, nonFoilOnly, minCondition, enabledStores, requestId);
       } else {
         resultsDiv.innerHTML = `<div style="color: red;">Search error: ${response?.error || 'Unknown error'}</div>`;
       }
@@ -79,14 +163,21 @@ async function performSearch(queryInput, forceRefresh = false) {
   }
 }
 
-function displayResults(results, showCheapestVendor, showCheapestVersion, showInStockOnly, enabledStores, requestId) {
+function displayResults(results, showCheapestVendor, showCheapestVersion, showInStockOnly, nonFoilOnly, minCondition, enabledStores, requestId) {
   const resultsDiv = document.getElementById('results');
   
-  // Basic UI filtering (In-stock and disabled stores)
-  let filtered = results.filter(item => {
-    if (!enabledStores[item.vendor]) return false;
-    if (showInStockOnly && !item.available) return false;
-    return true;
+  // Apply vendor, finish, condition, and stock filters
+  let filtered = results
+    .filter(item => enabledStores[item.vendor])
+    .filter(item => !nonFoilOnly || !item.foil)
+    .map(item => resolveResultForCondition(item, minCondition))
+    .filter(item => !showInStockOnly || item.available);
+
+  filtered.sort((a, b) => {
+    if (a.available !== b.available) {
+      return a.available ? -1 : 1;
+    }
+    return a.price - b.price;
   });
   
   if (showCheapestVendor && showCheapestVersion) {
@@ -124,7 +215,9 @@ async function saveSettings() {
   const settings = {
     showCheapestVendor: document.getElementById('toggleCheapestVendor').checked,
     showCheapestVersion: document.getElementById('toggleCheapestVersion').checked,
-    showInStockOnly: document.getElementById('toggleInStock').checked
+    showInStockOnly: document.getElementById('toggleInStock').checked,
+    nonFoilOnly: document.getElementById('toggleNonFoil').checked,
+    minCondition: document.getElementById('minConditionSelect').value || 'DMG'
   };
   
   vendors.forEach(v => {
@@ -144,6 +237,8 @@ async function loadSettings() {
       document.getElementById('toggleCheapestVendor').checked = s.showCheapestVendor ?? false;
       document.getElementById('toggleCheapestVersion').checked = s.showCheapestVersion ?? false;
       document.getElementById('toggleInStock').checked = s.showInStockOnly ?? true;
+      document.getElementById('toggleNonFoil').checked = s.nonFoilOnly ?? false;
+      document.getElementById('minConditionSelect').value = (s.minCondition && CONDITION_RANK[s.minCondition] !== undefined) ? s.minCondition : 'DMG';
       
       vendors.forEach(v => {
         const el = document.getElementById(v.id);
@@ -272,7 +367,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     chrome.tabs.create({ url: DASHBOARD_URL });
   });
 
-  const standardToggles = ['toggleCheapestVendor', 'toggleCheapestVersion', 'toggleInStock'];
+  const standardToggles = ['toggleCheapestVendor', 'toggleCheapestVersion', 'toggleInStock', 'toggleNonFoil', 'minConditionSelect'];
   standardToggles.forEach(id => {
     document.getElementById(id).addEventListener('change', () => {
       saveSettings();

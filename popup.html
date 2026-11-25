@@ -11,7 +11,7 @@
     }
 
     body { 
-      min-width: 350px; 
+      min-width: 620px; 
       margin: 0;
       padding: 15px; 
       font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; 
@@ -87,11 +87,29 @@
       text-align: right;
     }
     
-    .price-cell { font-weight: bold; color: var(--font-color); }
-    .vendor-cell { color: var(--font-color); }
-    .set-cell { color: var(--font-color); }
-    .status-in { color: #16a34a; font-weight: 500; }
-    .status-out { color: #dc2626; font-weight: 500; }
+    .price-cell { font-weight: bold; color: var(--font-color); white-space: nowrap; }
+    .vendor-cell { color: var(--font-color); white-space: nowrap; }
+    .set-cell { color: var(--font-color); white-space: nowrap; }
+    .foil-cell, .art-cell, .condition-cell { color: #4b5563; font-size: 0.9em; }
+    .foil-cell, .condition-cell { white-space: nowrap; }
+    .foil-badge { cursor: help; }
+    .condition-cell { font-weight: 600; }
+    .status-in { color: #16a34a; font-weight: 500; white-space: nowrap; }
+    .status-out { color: #dc2626; font-weight: 500; white-space: nowrap; }
+
+    .condition-select {
+      border: 1px solid var(--border-color);
+      border-radius: 3px;
+      padding: 2px 6px;
+      font-size: 0.9em;
+      background-color: var(--bg-color);
+      color: var(--font-color);
+      cursor: pointer;
+      outline: none;
+    }
+    .condition-select:focus {
+      border-color: var(--accent-color);
+    }
 
     .buy-btn {
       background-color: var(--accent-color);
@@ -218,6 +236,23 @@
           <input type="checkbox" id="toggleInStock" checked>
           <span class="slider"></span>
         </label>
+      </div>
+      <div class="toggle-group">
+        <label for="toggleNonFoil">Non-Foil Only</label>
+        <label class="switch">
+          <input type="checkbox" id="toggleNonFoil">
+          <span class="slider"></span>
+        </label>
+      </div>
+      <div class="toggle-group">
+        <label for="minConditionSelect">Minimum Condition</label>
+        <select id="minConditionSelect" class="condition-select">
+          <option value="NM">NM</option>
+          <option value="LP">LP+</option>
+          <option value="MP">MP+</option>
+          <option value="HP">HP+</option>
+          <option value="DMG" selected>DMG+ (Any)</option>
+        </select>
       </div>
     </div>
 

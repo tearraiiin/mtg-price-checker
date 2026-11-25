@@ -29,4 +29,4 @@ The data-fetching engine and on-page integration for the MTG Price Checker ecosy
 - **Permissions:** 
   - `storage`: For caching set names and search results.
   - `activeTab`: To interact with Moxfield cards.
-  - `host_permissions`: To perform API requests to 401 Games, Face to Face Games, and Emmett's Toy Stop.
+  - `host_permissions`: To perform API requests to our main retailers (**401 Games**, **Face to Face Games**, and **House of Cards**) as well as additional supported retailers via optional host permissions.

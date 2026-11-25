@@ -58,6 +58,340 @@ function normalizeName(str) {
     .trim();
 }
 
+const CONDITION_RANK = {
+  NM: 0,
+  LP: 1,
+  MP: 2,
+  HP: 3,
+  DMG: 4
+};
+
+const SPECIAL_FOIL_PATTERNS = [
+  { regex: /\bdouble\s+rainbow\s+foil\b/i, label: "Double Rainbow Foil" },
+  { regex: /\bstep[- ]and[- ]compleat\s+foil\b/i, label: "Step-and-Compleat Foil" },
+  { regex: /\boil\s+slick\s+raised\s+foil\b/i, label: "Oil Slick Raised Foil" },
+  { regex: /\boil\s+slick\s+foil\b/i, label: "Oil Slick Foil" },
+  { regex: /\bfirst[- ]place\s+foil\b/i, label: "First-Place Foil" },
+  { regex: /\binvisible\s+ink\s+foil\b/i, label: "Invisible Ink Foil" },
+  { regex: /\bneon\s+ink\s+foil\b/i, label: "Neon Ink Foil" },
+  { regex: /\bconfetti\s+foil\b/i, label: "Confetti Foil" },
+  { regex: /\bfracture\s+foil\b/i, label: "Fracture Foil" },
+  { regex: /\btextured\s+foil\b/i, label: "Textured Foil" },
+  { regex: /\bsurge\s+foil\b/i, label: "Surge Foil" },
+  { regex: /\bgalaxy\s+foil\b/i, label: "Galaxy Foil" },
+  { regex: /\bhalo\s+foil\b/i, label: "Halo Foil" },
+  { regex: /\braised\s+foil\b/i, label: "Raised Foil" },
+  { regex: /\brainbow\s+foil\b/i, label: "Rainbow Foil" },
+  { regex: /\bripple\s+foil\b/i, label: "Ripple Foil" },
+  { regex: /\bgilded\s+foil\b/i, label: "Gilded Foil" },
+  { regex: /\bmana\s+foil\b/i, label: "Mana Foil" },
+  { regex: /\bsilver\s+foil\b/i, label: "Silver Foil" },
+  { regex: /\bshattered\s+foil\b/i, label: "Shattered Foil" },
+  { regex: /\b(?:foil[- ]?etched|etched[- ]?foil)\b/i, label: "Etched Foil" },
+  { regex: /\bserialized\b/i, label: "Serialized Foil" }
+];
+
+function mapCondition(rawText) {
+  if (!rawText) return "";
+  const text = String(rawText).trim();
+  if (!text || /^default title$/i.test(text)) return "";
+
+  // Order matters: check specific "* Played" terms before generic "Played" / "PL"
+  if (/\b(slightly\s*played|lightly\s*played|sp|lp|ex|excellent)\b/i.test(text)) {
+    return "LP";
+  }
+  if (/\b(moderately\s*played|mp)\b/i.test(text)) {
+    return "MP";
+  }
+  if (/\b(heavily\s*played|hp)\b/i.test(text)) {
+    return "HP";
+  }
+  if (/\b(damaged|dmg|poor)\b/i.test(text)) {
+    return "DMG";
+  }
+  if (/\b(near\s*mint|nm-mint|nm|mint)\b/i.test(text)) {
+    return "NM";
+  }
+  // Face to Face uses "PL" / "Played" -> map to MP
+  if (/\b(played|pl)\b/i.test(text)) {
+    return "MP";
+  }
+  return "";
+}
+
+function parseFoilFrom401(title, tags) {
+  let foilTagVal = "";
+  let finishTagVal = "";
+  if (Array.isArray(tags)) {
+    for (const tag of tags) {
+      if (typeof tag !== "string") continue;
+      if (/^foil or non-foil_/i.test(tag)) {
+        foilTagVal = tag.replace(/^foil or non-foil_/i, "").trim();
+      } else if (/^finish_/i.test(tag)) {
+        finishTagVal = tag.replace(/^finish_/i, "").trim();
+      }
+    }
+  }
+
+  // Non-Foil tag -> leave blank
+  if (/\bnon[- ]?foil\b/i.test(foilTagVal) || /^normal$/i.test(finishTagVal)) {
+    return "";
+  }
+
+  const isFoil =
+    (foilTagVal && /\bfoil\b/i.test(foilTagVal)) ||
+    (finishTagVal && !/^normal$/i.test(finishTagVal));
+
+  if (!isFoil) return "";
+
+  // Check Finish_ tag for special finishes (e.g. Finish_Etched -> "Etched Foil")
+  if (finishTagVal && !/^foil$/i.test(finishTagVal)) {
+    if (/^etched$/i.test(finishTagVal)) return "Etched Foil";
+    if (/\bfoil\b/i.test(finishTagVal)) return finishTagVal;
+    return `${finishTagVal} Foil`;
+  }
+
+  // For special foils tagged as Finish_Foil (e.g. Surge Foil), check parenthesized label in title
+  if (title) {
+    const parenMatches = title.match(/\(([^)]+)\)/g) || [];
+    for (const seg of parenMatches) {
+      const inner = seg.slice(1, -1).trim();
+      if (/\bnon[- ]?foil\b/i.test(inner)) continue;
+      if (/^etched$/i.test(inner)) return "Etched Foil";
+      if (/\bfoil\b/i.test(inner) && !/^(?:traditional\s+)?foil$/i.test(inner)) {
+        return inner;
+      }
+    }
+  }
+
+  return "Foil";
+}
+
+function parseFoilFromF2F(title) {
+  if (!title) return "";
+  const bracketMatches = title.match(/\[([^\]]+)\]/g) || [];
+  for (const seg of bracketMatches) {
+    const inner = seg.slice(1, -1).trim();
+    if (/foil/i.test(inner)) {
+      if (/^non[- ]?foil$/i.test(inner)) return "";
+      return inner;
+    }
+  }
+  return "";
+}
+
+function parseFoilFromVariantName(variantText) {
+  if (!variantText) return "";
+  if (/\bnon[- ]?foil\b/i.test(variantText)) return "";
+  if (!/\b(foil|etched)\b/i.test(variantText)) return "";
+
+  for (const { regex, label } of SPECIAL_FOIL_PATTERNS) {
+    if (regex.test(variantText)) return label;
+  }
+  if (/\betched\b/i.test(variantText)) return "Etched Foil";
+  return "Foil";
+}
+
+function parseProductFoil(title, tags, storeId) {
+  // 401 Games: parse from tags ("Foil or Non-Foil_" + "Finish_"), with title parenthetical for Surge/special foils
+  if (storeId === "store_401") {
+    return parseFoilFrom401(title, tags);
+  }
+  // Face to Face: parse the square bracket containing "foil" in title
+  if (storeId === "store_f2f") {
+    return parseFoilFromF2F(title);
+  }
+  // House of Cards: foil comes strictly from product .js variant names; leave blank if no .js
+  if (storeId === "store_houseofcards") {
+    return "";
+  }
+
+  // Generic fallback for secondary retailers (no nameRegex dependency)
+  if (Array.isArray(tags)) {
+    for (const tag of tags) {
+      if (typeof tag !== "string") continue;
+      if (/^(?:foil or non-foil|finish)[_:]/i.test(tag)) {
+        const val = tag.replace(/^(?:foil or non-foil|finish)[_:]/i, "").trim();
+        if (/\b(non[- ]?foil|normal)\b/i.test(val)) return "";
+        if (/^etched$/i.test(val)) return "Etched Foil";
+        if (/foil/i.test(val)) return /^foil$/i.test(val) ? "Foil" : val;
+      }
+    }
+  }
+  const fromBracket = parseFoilFromF2F(title);
+  if (fromBracket) return fromBracket;
+  const parenMatches = (title || "").match(/\(([^)]+)\)/g) || [];
+  for (const seg of parenMatches) {
+    const inner = seg.slice(1, -1).trim();
+    if (/\bnon[- ]?foil\b/i.test(inner)) return "";
+    if (/foil/i.test(inner)) return /^foil$/i.test(inner) ? "Foil" : inner;
+  }
+  return "";
+}
+
+function parseProductArt(title, baseName, rawSet) {
+  let meta = title || "";
+  if (baseName && meta.toLowerCase().startsWith(baseName.toLowerCase())) {
+    meta = meta.slice(baseName.length);
+  }
+  if (rawSet) {
+    const escapedSet = rawSet.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    meta = meta.replace(new RegExp(`\\[\\s*${escapedSet}\\s*\\]|\\(\\s*${escapedSet}\\s*\\)`, 'i'), '');
+  }
+  if (/\bextended[- ]?art\b/i.test(meta)) return "Extended Art";
+  if (/\bborderless\b/i.test(meta)) {
+    if (/\banime\b/i.test(meta)) return "Borderless Anime";
+    if (/\bposter\b/i.test(meta)) return "Borderless Poster";
+    return "Borderless";
+  }
+  if (/\bshowcase\b/i.test(meta)) return "Showcase";
+  if (/\b(?:retro[- ]?frame|old[- ]?border|timeshifted)\b/i.test(meta)) return "Retro Frame";
+  if (/\bfull[- ]?art\b/i.test(meta)) return "Full Art";
+  if (/\b(?:alternate[- ]?art|alt[- ]?art|anime|manga|poster)\b/i.test(meta)) return "Alt Art";
+  if (/\btextless\b/i.test(meta)) return "Textless";
+  return "";
+}
+
+function buildVariantUrl(productUrl, variantId) {
+  if (!productUrl) return "";
+  const base = productUrl.split('?')[0];
+  if (!variantId) return productUrl;
+  return `${base}?variant=${variantId}`;
+}
+
+function resolveItemFromVariants(item, variants, foilLabel, minCondition = 'DMG') {
+  const maxRank = CONDITION_RANK[minCondition] ?? 4;
+  const hasKnownConditions = variants.some(v => v.condition && CONDITION_RANK[v.condition] !== undefined);
+  const qualifying = hasKnownConditions
+    ? variants.filter(v => v.condition && CONDITION_RANK[v.condition] <= maxRank)
+    : variants;
+
+  const inStockQualifying = qualifying
+    .filter(v => v.available)
+    .sort((a, b) => {
+      if (a.price !== b.price) return a.price - b.price;
+      return (CONDITION_RANK[a.condition] ?? 99) - (CONDITION_RANK[b.condition] ?? 99);
+    });
+
+  if (inStockQualifying.length > 0) {
+    const best = inStockQualifying[0];
+    return {
+      ...item,
+      foil: foilLabel,
+      price: best.price,
+      available: true,
+      condition: best.condition || "",
+      variantId: best.id,
+      url: buildVariantUrl(item.baseUrl || item.url, best.id),
+      variants
+    };
+  }
+
+  const sortedQualifying = [...qualifying].sort((a, b) => {
+    if (a.price !== b.price) return a.price - b.price;
+    return (CONDITION_RANK[a.condition] ?? 99) - (CONDITION_RANK[b.condition] ?? 99);
+  });
+
+  if (sortedQualifying.length > 0) {
+    const fallback = sortedQualifying[0];
+    return {
+      ...item,
+      foil: foilLabel,
+      price: fallback.price,
+      available: false,
+      condition: fallback.condition || "",
+      variantId: fallback.id,
+      url: buildVariantUrl(item.baseUrl || item.url, fallback.id),
+      variants
+    };
+  }
+
+  return {
+    ...item,
+    foil: foilLabel,
+    available: false,
+    condition: "",
+    variants
+  };
+}
+
+const productJsCache = new Map();
+const PRODUCT_JS_CACHE_TTL = 5 * 60 * 1000;
+
+async function fetchProductJs(productUrl) {
+  try {
+    const baseUrl = productUrl.split('?')[0];
+    const jsUrl = baseUrl + ".js";
+    const cached = productJsCache.get(jsUrl);
+    if (cached && (Date.now() - cached.timestamp < PRODUCT_JS_CACHE_TTL)) {
+      return cached.data;
+    }
+
+    const res = await fetch(jsUrl);
+    if (!res.ok) {
+      console.warn(`Variant fetch skipped (${res.status}) for ${jsUrl}`);
+      return null;
+    }
+    const data = await res.json();
+    productJsCache.set(jsUrl, { data, timestamp: Date.now() });
+    return data;
+  } catch (e) {
+    console.warn(`Variant fetch failed for ${productUrl}:`, e);
+    return null;
+  }
+}
+
+async function enrichItemWithVariants(item, minCondition = 'DMG') {
+  const productData = await fetchProductJs(item.baseUrl || item.url);
+  if (!productData || !Array.isArray(productData.variants) || productData.variants.length === 0) {
+    return [item];
+  }
+
+  const parsedVariants = productData.variants.map(v => {
+    const labelText = [v.title, v.option1, v.option2, v.option3].filter(Boolean).join(' ');
+    const price = typeof v.price === 'number' ? v.price / 100 : parseFloat(v.price);
+    const variantFoilLabel = parseFoilFromVariantName(labelText);
+    const isVariantFoil = Boolean(variantFoilLabel);
+    return {
+      id: v.id,
+      title: v.title || "",
+      condition: mapCondition(labelText),
+      price: Number.isFinite(price) ? price : item.price,
+      available: Boolean(v.available),
+      isVariantFoil,
+      variantFoilLabel
+    };
+  });
+
+  const foilVariants = parsedVariants.filter(v => v.isVariantFoil);
+  const nonFoilVariants = parsedVariants.filter(v => !v.isVariantFoil);
+  const isMultiFinish = foilVariants.length > 0 && nonFoilVariants.length > 0;
+
+  if (isMultiFinish) {
+    // e.g. House of Cards combines Non-Foil and Foil variants under one listing -> split into 2 rows
+    const foilLabel = item.foil || foilVariants.find(v => v.variantFoilLabel)?.variantFoilLabel || "Foil";
+    const nonFoilClean = nonFoilVariants.map(({ id, title, condition, price, available }) => ({
+      id, title, condition, price, available
+    }));
+    const foilClean = foilVariants.map(({ id, title, condition, price, available }) => ({
+      id, title, condition, price, available
+    }));
+    return [
+      resolveItemFromVariants(item, nonFoilClean, "", minCondition),
+      resolveItemFromVariants(item, foilClean, foilLabel, minCondition)
+    ];
+  }
+
+  const resolvedFoil = foilVariants.length > 0
+    ? (item.foil || foilVariants.find(v => v.variantFoilLabel)?.variantFoilLabel || "Foil")
+    : item.foil;
+  const cleanVariants = parsedVariants.map(({ id, title, condition, price, available }) => ({
+    id, title, condition, price, available
+  }));
+
+  return [resolveItemFromVariants(item, cleanVariants, resolvedFoil, minCondition)];
+}
+
 const DEFAULT_VENDORS = [
   {
     "id": "store_401",
@@ -246,13 +580,14 @@ async function internalSearch(query, options = {}) {
       return products.map(p => {
         let baseName = p.title;
         let setCode = "???";
+        let rawSet = "";
 
         const parser = store.parser || {};
         if (parser.type === "vendor_set") {
           const nameRegex = new RegExp(parser.nameRegex || "^(.+?)(?:\\s+[\\(-]|$)");
           const nameMatch = p.title.match(nameRegex);
           if (nameMatch) baseName = nameMatch[1].trim();
-          let rawSet = p.vendor || "";
+          rawSet = p.vendor || "";
           if (rawSet.toLowerCase() === store.name.toLowerCase() && p.type && p.type.includes(" - ")) {
             const parts = p.type.split(" - ");
             rawSet = parts[parts.length - 1].trim();
@@ -264,7 +599,7 @@ async function internalSearch(query, options = {}) {
           if (nameMatch) baseName = nameMatch[1].trim();
           const matches = p.title.match(/\[([^\]]+)\]/g);
           if (matches && matches.length >= 2) {
-            const rawSet = matches[matches.length - 2].substring(1, matches[matches.length - 2].length - 1);
+            rawSet = matches[matches.length - 2].substring(1, matches[matches.length - 2].length - 1);
             setCode = setMap[rawSet] || setMap[rawSet.toLowerCase()] || rawSet;
           }
         } else if (parser.type === "title_brackets_or_paren") {
@@ -273,11 +608,14 @@ async function internalSearch(query, options = {}) {
           if (nameMatch) baseName = nameMatch[1].trim();
           const bracketMatch = p.title.match(new RegExp(parser.setRegex || "\\[([^\\]]+)\\]"));
           if (bracketMatch) {
-            const rawSet = bracketMatch[1];
+            rawSet = bracketMatch[1];
             setCode = setMap[rawSet] || setMap[rawSet.toLowerCase()] || rawSet;
           } else {
             const parenMatch = p.title.match(new RegExp(parser.fallbackSetRegex || "\\(([^)]+)\\)"));
-            if (parenMatch) setCode = parenMatch[1].split('-')[0];
+            if (parenMatch) {
+              rawSet = parenMatch[1];
+              setCode = parenMatch[1].split('-')[0];
+            }
           }
         } else if (parser.type === "title_brackets") {
           const nameRegex = new RegExp(parser.nameRegex || "^([^\\[]+)");
@@ -285,20 +623,29 @@ async function internalSearch(query, options = {}) {
           if (nameMatch) baseName = nameMatch[1].trim();
           const bracketMatch = p.title.match(new RegExp(parser.setRegex || "\\[([^\\]]+)\\]"));
           if (bracketMatch) {
-            const rawSet = bracketMatch[1];
+            rawSet = bracketMatch[1];
             setCode = setMap[rawSet] || setMap[rawSet.toLowerCase()] || rawSet;
           }
         }
+
+        const fullUrl = store.url + p.url;
+        const priceMax = parseFloat(p.price_max);
+        const priceMin = parseFloat(p.price_min);
 
         return {
           fullTitle: p.title,
           standardizedTitle: `${baseName}-${setCode}`,
           baseName: baseName,
           setCode: setCode,
-          price: parseFloat(p.price_max),
+          price: Number.isFinite(priceMax) ? priceMax : 0,
+          priceMin: Number.isFinite(priceMin) ? priceMin : (Number.isFinite(priceMax) ? priceMax : 0),
           available: p.available,
           vendor: store.name,
-          url: store.url + p.url
+          url: fullUrl,
+          baseUrl: fullUrl.split('?')[0],
+          foil: parseProductFoil(p.title, p.tags, store.id),
+          art: parseProductArt(p.title, baseName, rawSet),
+          condition: ""
         };
       });
     } catch (e) {
@@ -328,23 +675,52 @@ async function internalSearch(query, options = {}) {
     return normalizedBaseName === normalizedQuery || segments.some(seg => normalizeName(seg) === normalizedQuery);
   });
 
-  // Per-vendor in-stock filtering
+  // Per-vendor in-stock filtering + optional top-2 product .js enrichment
   const resultsByVendor = {};
   allResults.forEach(item => {
     if (!resultsByVendor[item.vendor]) resultsByVendor[item.vendor] = [];
     resultsByVendor[item.vendor].push(item);
   });
 
-  allResults = [];
-  for (const vendor in resultsByVendor) {
+  const minCondition = options.minCondition || settings.minCondition || 'DMG';
+  const shouldFetchVariants = Boolean(options.fetchVariants);
+  const topNPerVendor = options.maxVariantsPerVendor ?? 2;
+
+  const vendorEnrichmentPromises = Object.keys(resultsByVendor).map(async (vendor) => {
     const vendorResults = resultsByVendor[vendor];
     const inStock = vendorResults.filter(r => r.available);
-    if (inStock.length > 0) {
-      allResults.push(...inStock);
-    } else {
-      allResults.push(...vendorResults);
+    const chosen = inStock.length > 0 ? inStock : vendorResults;
+
+    // Sort by availability then lowest price_min so top 2 .js fetches target the most competitive printings
+    chosen.sort((a, b) => {
+      if (a.available !== b.available) return a.available ? -1 : 1;
+      const aMin = a.priceMin ?? a.price;
+      const bMin = b.priceMin ?? b.price;
+      if (aMin !== bMin) return aMin - bMin;
+      return a.price - b.price;
+    });
+
+    if (!shouldFetchVariants) {
+      return chosen;
     }
-  }
+
+    const topItems = chosen.slice(0, topNPerVendor);
+    const restItems = chosen.slice(topNPerVendor);
+    const enrichedTop = [];
+
+    // Fetch top 2 sequentially per vendor to avoid rate-limiting any single store
+    for (let i = 0; i < topItems.length; i++) {
+      if (i > 0) {
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+      const expanded = await enrichItemWithVariants(topItems[i], minCondition);
+      enrichedTop.push(...expanded);
+    }
+
+    return [...enrichedTop, ...restItems];
+  });
+
+  allResults = (await Promise.all(vendorEnrichmentPromises)).flat();
 
   allResults.sort((a, b) => {
     if (a.available !== b.available) {
@@ -392,8 +768,8 @@ chrome.runtime.onMessageExternal.addListener((message, sender, sendResponse) => 
     chrome.windows.create({
       url: url,
       type: "popup",
-      width: 380,
-      height: 550
+      width: 650,
+      height: 580
     });
     sendResponse({ success: true });
     return true;
@@ -440,8 +816,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     chrome.windows.create({
       url: url,
       type: "popup",
-      width: 380,
-      height: 550
+      width: 650,
+      height: 580
     });
     sendResponse({ success: true });
   } else if (message.action === "performSearch") {
