@@ -29,7 +29,7 @@ const CONDITION_RANK = {
 };
 
 function buildVariantUrl(productUrl, variantId) {
-  if (!variantId) return productUrl;
+  if (!variantId || !productUrl || !productUrl.includes('/products/')) return productUrl;
   const base = productUrl.split('?')[0];
   return `${base}?variant=${variantId}`;
 }

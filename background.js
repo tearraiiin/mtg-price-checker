@@ -254,9 +254,27 @@ function parseProductArt(title, baseName, rawSet) {
 
 function buildVariantUrl(productUrl, variantId) {
   if (!productUrl) return "";
+  if (!variantId || !productUrl.includes('/products/')) return productUrl;
   const base = productUrl.split('?')[0];
-  if (!variantId) return productUrl;
   return `${base}?variant=${variantId}`;
+}
+
+function buildUbeCardsUrl(product, baseName) {
+  const img = product.image || product.featured_image?.url || "";
+  const idMatch = String(img).match(/\/files\/(\d+)[-_.\s]/);
+  if (idMatch) {
+    const pid = idMatch[1];
+    const setSlug = (product.vendor || "mtg")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "") || "mtg";
+    const cardSlug = (baseName || product.handle || "card")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "") || "card";
+    return `https://www.ubecards.com/mtg/singles/${setSlug}/${cardSlug}-p${pid}`;
+  }
+  return `https://www.ubecards.com/search?q=${encodeURIComponent(baseName || product.title || "")}`;
 }
 
 function resolveItemFromVariants(item, variants, foilLabel, minCondition = 'DMG') {
@@ -342,7 +360,7 @@ async function fetchProductJs(productUrl) {
 }
 
 async function enrichItemWithVariants(item, minCondition = 'DMG') {
-  const productData = await fetchProductJs(item.baseUrl || item.url);
+  const productData = await fetchProductJs(item.apiUrl || item.baseUrl || item.url);
   if (!productData || !Array.isArray(productData.variants) || productData.variants.length === 0) {
     return [item];
   }
@@ -418,7 +436,7 @@ const DEFAULT_VENDORS = [
     "id": "store_emmetts",
     "name": "Emmett's Toy Stop",
     "url": "https://emmettstoystop.com",
-    "queryTemplate": "product_type:\"MTG Single\" {rawQuery}",
+    "queryTemplate": "\"{rawQuery}\" product_type:\"MTG Single\"",
     "parser": {
       "type": "title_brackets_or_paren",
       "nameRegex": "^(.+?)(?:\\s+\\()",
@@ -443,7 +461,7 @@ const DEFAULT_VENDORS = [
     "queryTemplate": "product_type:\"MTG Single\" {rawQuery}",
     "parser": {
       "type": "title_brackets",
-      "nameRegex": "^([^\\[]+)",
+      "nameRegex": "^([^(\\[]+)",
       "setRegex": "\\[([^\\]]+)\\]"
     }
   }
@@ -628,7 +646,8 @@ async function internalSearch(query, options = {}) {
           }
         }
 
-        const fullUrl = store.url + p.url;
+        const shopifyUrl = store.url + p.url;
+        const buyUrl = store.id === "store_ubecard" ? buildUbeCardsUrl(p, baseName) : shopifyUrl;
         const priceMax = parseFloat(p.price_max);
         const priceMin = parseFloat(p.price_min);
 
@@ -641,8 +660,9 @@ async function internalSearch(query, options = {}) {
           priceMin: Number.isFinite(priceMin) ? priceMin : (Number.isFinite(priceMax) ? priceMax : 0),
           available: p.available,
           vendor: store.name,
-          url: fullUrl,
-          baseUrl: fullUrl.split('?')[0],
+          url: buyUrl,
+          baseUrl: buyUrl.split('?')[0],
+          apiUrl: shopifyUrl.split('?')[0],
           foil: parseProductFoil(p.title, p.tags, store.id),
           art: parseProductArt(p.title, baseName, rawSet),
           condition: ""

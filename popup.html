@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html>
 <head>
+  <meta charset="UTF-8">
   <style>
     :root {
       --font-color: #000000;
@@ -127,6 +128,54 @@
       text-decoration: none;
     }
 
+    .permission-banner {
+      display: none;
+      margin-bottom: 14px;
+      padding: 12px 14px;
+      background-color: #fff8e6;
+      border: 1px solid #ffe0b2;
+      border-radius: 6px;
+      color: #333;
+    }
+
+    .permission-title {
+      font-size: 1.1em;
+      font-weight: 700;
+      margin-bottom: 6px;
+      color: #1f2937;
+    }
+
+    .permission-stores {
+      font-size: 0.95em;
+      line-height: 1.45;
+      color: #4b5563;
+      margin-bottom: 8px;
+    }
+
+    .permission-privacy {
+      font-size: 0.88em;
+      line-height: 1.4;
+      color: #6b7280;
+      margin-bottom: 10px;
+    }
+
+    .enable-retailers-btn {
+      background-color: #16a34a;
+      color: #ffffff;
+      border: none;
+      border-radius: 4px;
+      padding: 7px 14px;
+      font-size: 0.95em;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-block;
+      transition: background-color 0.2s;
+    }
+
+    .enable-retailers-btn:hover {
+      background-color: #1e7e34;
+    }
+
     .header-container {
       display: flex;
       justify-content: space-between;
@@ -203,10 +252,11 @@
     <a href="#" id="openDashboard" class="dashboard-link">Open Wishboard &rarr;</a>
   </div>
 
-  <div id="permissionBanner" style="display: none; margin-bottom: 12px; padding: 10px; background-color: #fff8e6; border: 1px solid #ffe0b2; border-radius: 4px; font-size: 0.85em; color: #333;">
-    <div style="font-weight: 600; margin-bottom: 4px;">⚡ New Retailers Available</div>
-    <div id="permissionStoresList" style="margin-bottom: 8px; color: #666; font-size: 0.9em;"></div>
-    <button id="grantPermissionsBtn" class="buy-btn" style="border: none; cursor: pointer; padding: 5px 10px; font-size: 0.9em;">Enable Retailers</button>
+  <div id="permissionBanner" class="permission-banner">
+    <div class="permission-title">New Retailers Available</div>
+    <div id="permissionStoresList" class="permission-stores"></div>
+    <div class="permission-privacy">Privacy: Permissions are used solely to fetch live public prices from these stores when you search. No personal data is collected or shared.</div>
+    <button id="grantPermissionsBtn" class="enable-retailers-btn">Enable Retailers</button>
   </div>
   
   <div class="controls">
