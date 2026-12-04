@@ -58,6 +58,41 @@ function normalizeName(str) {
     .trim();
 }
 
+const NON_MTG_GAME_REGEX = /\b(pok[eé]mon|yu-?gi-?oh|one piece|lorcana|flesh and blood|star wars|digimon|dragon ball|union arena|weiss schwarz|vanguard|riftbound|gundam|shadowverse|metazoo|grand archive|warhammer|dungeons and dragons|board game|miniature|comic|trade paperback|manga|graphic novel)\b/i;
+const SEALED_OR_SUPPLY_TYPE_REGEX = /\b(sealed|booster|box|sleeve|playmat|binder|deck box|supplies|apparel|accessory|accessories)\b/i;
+
+function isLikelyNonMtgSingle(product, queryText) {
+  const type = String(product.type || "");
+  const vendor = String(product.vendor || "");
+  const title = String(product.title || "");
+  const tagsText = Array.isArray(product.tags) ? product.tags.join(" ") : "";
+
+  // Filter out Art Series / Art Cards across all stores (even when product_type is "Magic: The Gathering Singles")
+  const wantsArtSeries = /\b(art\s+card|art\s+series)\b/i.test(queryText || "");
+  if (
+    !wantsArtSeries &&
+    (/\b(art\s+card|art\s+series)\b/i.test(title) ||
+      /\b(art\s+card|art\s+series)\b/i.test(vendor) ||
+      /\b(art\s+card|art\s+series)\b/i.test(type) ||
+      /\b(art\s+card|art\s+series)\b/i.test(tagsText))
+  ) {
+    return true;
+  }
+
+  const explicitlyMtgSingle = /\b(mtg|magic)\b/i.test(type) && /\bsingles?\b/i.test(type);
+  if (explicitlyMtgSingle) {
+    return false;
+  }
+
+  if (NON_MTG_GAME_REGEX.test(type) || NON_MTG_GAME_REGEX.test(vendor)) {
+    return true;
+  }
+  if (SEALED_OR_SUPPLY_TYPE_REGEX.test(type)) {
+    return true;
+  }
+  return false;
+}
+
 const CONDITION_RANK = {
   NM: 0,
   LP: 1,
@@ -546,12 +581,15 @@ async function resolveVariant(storeUrl, productUrl) {
 async function internalSearch(query, options = {}) {
   await loadSetMap();
   await loadVendorsConfig();
-  const normalizedQuery = normalizeName(query);
   const rawQuery = query.trim();
+  const frontFaceQuery = rawQuery.split(/\s+\/\/\s+/)[0].trim();
+  const normalizedQuery = normalizeName(rawQuery);
+  const normalizedFrontFace = normalizeName(frontFaceQuery);
 
   // Load store settings
   const storageData = await chrome.storage.local.get(['settings']);
   const settings = storageData.settings || {};
+  const useScryfall = settings.useScryfall !== false;
 
   const enabledStores = {};
   vendorsConfig.forEach(store => {
@@ -573,12 +611,8 @@ async function internalSearch(query, options = {}) {
       });
 
       if (hasPerm) {
-        const useScryfall = settings.useScryfall !== false;
-        let q = useScryfall
-          ? store.queryTemplate
-              .replace("{rawQuery}", rawQuery)
-              .replace("{normalizedQuery}", normalizedQuery)
-          : rawQuery;
+        // Send plain card name (no product_type:/tag:/vendor: operators) to avoid Shopify WAF HTML challenges
+        const q = frontFaceQuery || rawQuery;
         searchTasks.push({ store, q });
       } else {
         console.warn(`No permission for origin: ${origin}, skipping search.`);
@@ -592,8 +626,16 @@ async function internalSearch(query, options = {}) {
     try {
       const cacheBuster = `&_cb=${Date.now()}`;
       const res = await fetch(`${store.url}/search/suggest.json?q=${encodeURIComponent(q)}&resources[type]=product${cacheBuster}`);
+      const contentType = res.headers.get('content-type') || '';
+      if (!res.ok || !contentType.includes('application/json')) {
+        console.warn(`Skipping ${store.name}: HTTP ${res.status} (${contentType || 'non-JSON response'})`);
+        return [];
+      }
       const data = await res.json();
-      const products = data.resources?.results?.products || [];
+      const rawProducts = data.resources?.results?.products || [];
+      const products = useScryfall
+        ? rawProducts.filter(p => !isLikelyNonMtgSingle(p, rawQuery))
+        : rawProducts;
 
       return products.map(p => {
         let baseName = p.title;
@@ -684,7 +726,6 @@ async function internalSearch(query, options = {}) {
   let allResults = (await Promise.all(fetchPromises)).flat();
   const seenUrls = new Set();
 
-  const useScryfall = settings.useScryfall !== false;
   const superClean = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
   const cleanQuery = superClean(query);
 
@@ -699,7 +740,8 @@ async function internalSearch(query, options = {}) {
 
     const normalizedBaseName = normalizeName(item.baseName);
     const segments = item.baseName.split(/\s+\/\/\s+|\s+\/\s+|\s+-\s+/);
-    return normalizedBaseName === normalizedQuery || segments.some(seg => normalizeName(seg) === normalizedQuery);
+    const matchesTarget = (val) => val === normalizedQuery || val === normalizedFrontFace;
+    return matchesTarget(normalizedBaseName) || segments.some(seg => matchesTarget(normalizeName(seg)));
   });
 
   // Per-vendor in-stock filtering + optional top-2 product .js enrichment
