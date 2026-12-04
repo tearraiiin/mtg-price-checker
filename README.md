@@ -1,4 +1,4 @@
-# Merchant Scroll (Extension v1.3.0)
+# Merchant Scroll (Extension v1.3.1)
 
 The data-fetching engine and on-page integration for the MTG Price Checker ecosystem. Built with Manifest V3.
 

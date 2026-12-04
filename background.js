@@ -643,6 +643,13 @@ async function internalSearch(query, options = {}) {
           if (bracketMatch) {
             rawSet = bracketMatch[1];
             setCode = setMap[rawSet] || setMap[rawSet.toLowerCase()] || rawSet;
+          } else if (p.body) {
+            // Fallback for stores like Knowhere Comics that embed "<b>Set: </b>TMC #59" in body HTML
+            const bodySetMatch = p.body.match(/Set:\s*<\/(?:b|strong|td)>\s*(?:<td[^>]*>\s*)?([A-Za-z0-9]{2,6})\b/i);
+            if (bodySetMatch) {
+              rawSet = bodySetMatch[1].trim();
+              setCode = setMap[rawSet] || setMap[rawSet.toLowerCase()] || rawSet.toUpperCase();
+            }
           }
         }
 
